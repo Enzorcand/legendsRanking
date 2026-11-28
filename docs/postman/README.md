@@ -1,6 +1,6 @@
 # Testando o fluxo completo no Postman
 
-Este guia cobre o fluxo de ponta a ponta implementado até agora: cadastro → verificação de e-mail → login → perfil → vínculo de conta Riot (com sincronização automática de elo, partidas e estatísticas). Os arquivos [AAAC-Ranking.postman_collection.json](AAAC-Ranking.postman_collection.json) e [AAAC-Ranking.postman_environment.json](AAAC-Ranking.postman_environment.json) desta pasta já trazem as requisições nessa ordem, prontas para importar.
+Este guia cobre o fluxo de ponta a ponta implementado até agora: cadastro → verificação de e-mail → login → perfil → vínculo de conta Riot (com sincronização automática de elo, partidas e estatísticas) → sincronização manual → ranking → perfil público/histórico de partidas. Os arquivos [AAAC-Ranking.postman_collection.json](AAAC-Ranking.postman_collection.json) e [AAAC-Ranking.postman_environment.json](AAAC-Ranking.postman_environment.json) desta pasta já trazem as requisições nessa ordem, prontas para importar.
 
 ## Pré-requisitos
 
@@ -28,7 +28,7 @@ Este guia cobre o fluxo de ponta a ponta implementado até agora: cadastro → v
 
 ## Passo a passo
 
-Execute as requisições na ordem das pastas (1 → 2 → 3 → 4). Cada uma tem uma nota sobre o que observar.
+Execute as requisições na ordem das pastas (1 → 2 → 3 → 4 → 5 → 6). Cada uma tem uma nota sobre o que observar.
 
 ### 1. Cursos → "Listar cursos ativos"
 `GET /api/courses` — público, sem token. Um script de teste já captura o `id` do primeiro curso da resposta e salva na variável `courseId`, usada no cadastro. Confirme que a resposta não é uma lista vazia.
@@ -44,7 +44,7 @@ Execute as requisições na ordem das pastas (1 → 2 → 3 → 4). Cada uma tem
 
 ### 3. Perfil
 
-1. **Ver meu perfil** — `GET /api/me`. Deve mostrar `emailVerified: true`, `rankingEligible: false` e `riotAccount: null` (antes de vincular uma conta).
+1. **Ver meu perfil** — `GET /api/me`. Deve mostrar `emailVerified: true`, `rankingEligible: false` e `riotAccount: null` (antes de vincular uma conta). Um script de teste salva o `id` retornado na variável `playerId`, usada nas pastas 5 e 6.
 2. **Editar nome/curso** — `PATCH /api/me` com `{ "fullName": "..." }`. Confirme que o nome mudou na resposta e que o curso permaneceu o mesmo (só um campo foi enviado — os dois são opcionais, mas pelo menos um é obrigatório, senão dá `400`).
 3. **Alternar participação no ranking** — `PATCH /api/me/ranking`. Cada chamada inverte `rankingEligible` (é um toggle, não uma remoção definitiva) — rode duas vezes seguidas para ver o valor indo `true` → `false` → `true`.
 
@@ -56,22 +56,20 @@ Execute as requisições na ordem das pastas (1 → 2 → 3 → 4). Cada uma tem
    - `409` — conta já vinculada a outro usuário, ou este usuário já tem uma conta Riot vinculada (rode "Desvincular" primeiro);
    - `401` — sintoma quase sempre de `RIOT_API_KEY` ausente/inválida/expirada (as dev keys da Riot expiram a cada 24h).
 2. **Ver perfil com conta Riot vinculada** — `GET /api/me` de novo. Agora o bloco `riotAccount` deve vir preenchido (`gameName`, `tagLine`, `region`) — repare que `puuid` nunca aparece, mesmo autenticado.
-3. **Desvincular conta Riot** — `DELETE /api/me/riot-account/unlink`. Deve responder `204` (isso também apaga as partidas e estatísticas associadas — veja a nota abaixo). Rodar de novo (sem re-executar o link) deve dar `404` (não há mais conta vinculada).
+3. **Sincronizar conta Riot manualmente** — `POST /api/me/riot-account/sync`. Refaz elo, partidas e estatísticas sob demanda, sem esperar o scheduler automático, que sincroniza todas as contas vinculadas a cada 6 horas por padrão (`RIOT_SYNC_SCHEDULER_CRON`; desligue com `RIOT_SYNC_SCHEDULER_ENABLED=false`). Respostas possíveis:
+   - `200` — sincronizou de novo, com `RiotAccountResponse` no corpo;
+   - `429` — cooldown de 2 minutos desde a última sincronização manual ou automática ainda não passou (o vínculo inicial não conta para esse cooldown); a mensagem informa quantos segundos faltam — rode a requisição de novo logo em seguida para ver esse caso;
+   - `404` — usuário não tem conta Riot vinculada.
+   Diferente do vínculo inicial (que é *best-effort*: falhas de sync não bloqueiam o `201`), aqui uma falha da Riot API é reportada de verdade na resposta.
+4. **Desvincular conta Riot** — `DELETE /api/me/riot-account/unlink`. Deve responder `204` (isso também apaga as partidas e estatísticas associadas — exclusão definitiva, não arquivamento). Rodar de novo (sem re-executar o link) deve dar `404` (não há mais conta vinculada).
 
-## O que ainda não dá pra testar por endpoint
+### 5. Ranking
 
-Ranking (`GET /api/ranking`), perfil público (`GET /api/players/{id}`) e histórico de partidas (`GET /api/players/{id}/matches`) ainda não existem como endpoint. O elo, as partidas e as estatísticas agregadas *são* sincronizados/calculados automaticamente ao vincular a conta Riot, mas a única forma de conferir isso hoje é consultando o banco direto:
+1. **Ver ranking (público)** — `GET /api/ranking`, sem token. Lista jogadores com `rankingEligible: true` e conta Riot vinculada, ordenados por elo (do melhor para o pior: tier → divisão → PDL). Aceita paginação (`page`, `size`) e filtros opcionais desabilitados por padrão na requisição (`search`, `courseId`, `tier`, `role`, `championId`) — habilite os que quiser testar. Só aparece nesse endpoint quem já tem elo sincronizado.
+2. **Ver estatísticas da comunidade (público)** — `GET /api/ranking/stats`, sem token. Agregados sobre a mesma população do ranking: `totalRankedPlayers`, `averageWinRate`, `tierDistribution`, `roleDistribution` e `topChampions` (os 5 mais populares). Compare `totalRankedPlayers` com `totalElements` da resposta paginada de "Ver ranking" — devem bater.
 
-```bash
-docker exec -i pucrs-db-1 psql -U aaac_ranking -d aaac_ranking -c "
-SELECT tier, division, league_points, wins, losses FROM ranked_stats;
-"
-docker exec -i pucrs-db-1 psql -U aaac_ranking -d aaac_ranking -c "
-SELECT riot_match_id, win, champion_id, role, kills, deaths, assists FROM matches ORDER BY game_start DESC;
-"
-docker exec -i pucrs-db-1 psql -U aaac_ranking -d aaac_ranking -c "
-SELECT total_games, wins, losses, win_rate, primary_role, most_played_champion_id FROM player_stats;
-"
-```
+### 6. Jogadores
 
-Vale notar: **desvincular a conta Riot apaga em cascata as linhas de `matches` e `player_stats` associadas** (é uma exclusão definitiva, não um arquivamento) — se quiser inspecionar esses dados, faça isso antes de rodar "Desvincular conta Riot".
+1. **Ver perfil público (sem token)** — `GET /api/players/{{playerId}}`, sem `Authorization`. Usa o `playerId` capturado em "Ver meu perfil" (pasta 3). Retorna dados agregados (elo, win rate, papel/campeão mais jogado, posição no ranking se elegível) mas **sem** o Riot ID completo (`gameName#tagLine`) nem o nome real do curso.
+2. **Ver perfil autenticado (com Riot ID)** — mesma URL, mas com `Authorization: Bearer {{token}}`. A resposta muda de formato: inclui `fullName`, `tagLine` e `course` além do mesmo bloco público. Compare as duas respostas lado a lado para confirmar a diferença.
+3. **Ver histórico de partidas** — `GET /api/players/{{playerId}}/matches`, sem token (é público). Paginado, mais recente primeiro. Ambos os endpoints desta pasta respondem `404` para um `playerId` inexistente, inativo ou sem conta Riot vinculada — teste trocando `playerId` por um valor absurdo (ex. `9999`) para confirmar.

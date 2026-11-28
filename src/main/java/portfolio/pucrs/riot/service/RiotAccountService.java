@@ -85,23 +85,7 @@ public class RiotAccountService {
             throw new DuplicateRiotAccountException();
         }
 
-        try {
-            rankedSyncService.syncRankedStats(saved);
-        } catch (RuntimeException e) {
-            log.warn("Initial ranked sync failed for riot account {}: {}", saved.getId(), e.getMessage());
-        }
-
-        try {
-            matchSyncService.syncMatches(saved);
-        } catch (RuntimeException e) {
-            log.warn("Initial match sync failed for riot account {}: {}", saved.getId(), e.getMessage());
-        }
-
-        try {
-            playerStatsService.recalculate(saved);
-        } catch (RuntimeException e) {
-            log.warn("Initial player stats recalculation failed for riot account {}: {}", saved.getId(), e.getMessage());
-        }
+        syncBestEffort(saved, "Initial");
 
         return toResponse(saved);
     }
@@ -128,6 +112,47 @@ public class RiotAccountService {
         playerStatsService.recalculate(riotAccount);
 
         return toResponse(riotAccount);
+    }
+
+    /**
+     * Used by {@link RiotAccountSyncScheduler}: same cooldown as the manual sync, but never
+     * throws — a skipped or failed account must not stop the rest of the batch.
+     */
+    public boolean syncIfDue(Long riotAccountId) {
+        return riotAccountRepository.findById(riotAccountId)
+                .filter(this::isSyncDue)
+                .map(riotAccount -> {
+                    riotAccount.setLastSyncedAt(LocalDateTime.now());
+                    riotAccountRepository.save(riotAccount);
+                    syncBestEffort(riotAccount, "Scheduled");
+                    return true;
+                })
+                .orElse(false);
+    }
+
+    private boolean isSyncDue(RiotAccount riotAccount) {
+        return riotAccount.getLastSyncedAt() == null
+                || Duration.between(riotAccount.getLastSyncedAt(), LocalDateTime.now()).compareTo(SYNC_COOLDOWN) >= 0;
+    }
+
+    private void syncBestEffort(RiotAccount riotAccount, String context) {
+        try {
+            rankedSyncService.syncRankedStats(riotAccount);
+        } catch (RuntimeException e) {
+            log.warn("{} ranked sync failed for riot account {}: {}", context, riotAccount.getId(), e.getMessage());
+        }
+
+        try {
+            matchSyncService.syncMatches(riotAccount);
+        } catch (RuntimeException e) {
+            log.warn("{} match sync failed for riot account {}: {}", context, riotAccount.getId(), e.getMessage());
+        }
+
+        try {
+            playerStatsService.recalculate(riotAccount);
+        } catch (RuntimeException e) {
+            log.warn("{} player stats recalculation failed for riot account {}: {}", context, riotAccount.getId(), e.getMessage());
+        }
     }
 
     public void unlinkAccount(Long userId) {

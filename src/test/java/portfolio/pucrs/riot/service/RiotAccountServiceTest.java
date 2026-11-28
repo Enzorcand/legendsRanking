@@ -25,8 +25,10 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -240,5 +242,55 @@ class RiotAccountServiceTest {
         when(riotAccountRepository.findByUserId(1L)).thenReturn(Optional.empty());
 
         assertThrows(RiotAccountNotLinkedException.class, () -> riotAccountService.syncAccount(1L));
+    }
+
+    @Test
+    void syncsIfDueWhenTheAccountWasNeverSyncedBefore() {
+        RiotAccount riotAccount = new RiotAccount();
+        when(riotAccountRepository.findById(4L)).thenReturn(Optional.of(riotAccount));
+
+        boolean synced = riotAccountService.syncIfDue(4L);
+
+        assertTrue(synced);
+        verify(rankedSyncService).syncRankedStats(riotAccount);
+        verify(matchSyncService).syncMatches(riotAccount);
+        verify(playerStatsService).recalculate(riotAccount);
+        assertNotNull(riotAccount.getLastSyncedAt());
+    }
+
+    @Test
+    void skipsSyncIfDueWhenTheCooldownHasNotElapsed() {
+        RiotAccount riotAccount = new RiotAccount();
+        riotAccount.setLastSyncedAt(LocalDateTime.now().minusSeconds(30));
+        when(riotAccountRepository.findById(4L)).thenReturn(Optional.of(riotAccount));
+
+        boolean synced = riotAccountService.syncIfDue(4L);
+
+        assertFalse(synced);
+        verify(rankedSyncService, never()).syncRankedStats(any());
+    }
+
+    @Test
+    void skipsSyncIfDueWhenTheAccountNoLongerExists() {
+        when(riotAccountRepository.findById(4L)).thenReturn(Optional.empty());
+
+        boolean synced = riotAccountService.syncIfDue(4L);
+
+        assertFalse(synced);
+        verify(rankedSyncService, never()).syncRankedStats(any());
+    }
+
+    @Test
+    void syncIfDueDoesNotPropagateFailuresFromIndividualSyncSteps() {
+        RiotAccount riotAccount = new RiotAccount();
+        when(riotAccountRepository.findById(4L)).thenReturn(Optional.of(riotAccount));
+        doThrow(new RuntimeException("Riot API unavailable"))
+                .when(rankedSyncService).syncRankedStats(riotAccount);
+
+        boolean synced = riotAccountService.syncIfDue(4L);
+
+        assertTrue(synced);
+        verify(matchSyncService).syncMatches(riotAccount);
+        verify(playerStatsService).recalculate(riotAccount);
     }
 }
