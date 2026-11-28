@@ -119,6 +119,21 @@
             "header": [ { "key": "Authorization", "value": "Bearer {{token}}" } ],
             "url": { "raw": "{{baseUrl}}/api/me", "host": ["{{baseUrl}}"], "path": ["api", "me"] }
           },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.id) {",
+                  "    pm.environment.set('playerId', body.id);",
+                  "    console.log('playerId definido para', body.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
           "response": []
         },
         {
@@ -177,11 +192,96 @@
           "response": []
         },
         {
+          "name": "Sincronizar conta Riot manualmente",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Authorization", "value": "Bearer {{token}}" } ],
+            "url": { "raw": "{{baseUrl}}/api/me/riot-account/sync", "host": ["{{baseUrl}}"], "path": ["api", "me", "riot-account", "sync"] }
+          },
+          "response": []
+        },
+        {
           "name": "Desvincular conta Riot",
           "request": {
             "method": "DELETE",
             "header": [ { "key": "Authorization", "value": "Bearer {{token}}" } ],
             "url": { "raw": "{{baseUrl}}/api/me/riot-account/unlink", "host": ["{{baseUrl}}"], "path": ["api", "me", "riot-account", "unlink"] }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Ranking",
+      "item": [
+        {
+          "name": "Ver ranking (publico)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/ranking?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "ranking"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" },
+                { "key": "search", "value": "", "disabled": true },
+                { "key": "courseId", "value": "", "disabled": true },
+                { "key": "tier", "value": "", "disabled": true },
+                { "key": "role", "value": "", "disabled": true },
+                { "key": "championId", "value": "", "disabled": true }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Ver estatisticas da comunidade (publico)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/api/ranking/stats", "host": ["{{baseUrl}}"], "path": ["api", "ranking", "stats"] }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Jogadores",
+      "item": [
+        {
+          "name": "Ver perfil publico (sem token)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/api/players/{{playerId}}", "host": ["{{baseUrl}}"], "path": ["api", "players", "{{playerId}}"] }
+          },
+          "response": []
+        },
+        {
+          "name": "Ver perfil autenticado (com Riot ID)",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "Authorization", "value": "Bearer {{token}}" } ],
+            "url": { "raw": "{{baseUrl}}/api/players/{{playerId}}", "host": ["{{baseUrl}}"], "path": ["api", "players", "{{playerId}}"] }
+          },
+          "response": []
+        },
+        {
+          "name": "Ver historico de partidas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/players/{{playerId}}/matches?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "players", "{{playerId}}", "matches"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
           },
           "response": []
         }

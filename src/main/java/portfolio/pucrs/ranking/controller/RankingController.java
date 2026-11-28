@@ -9,7 +9,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import portfolio.pucrs.ranking.dto.RankingEntryResponse;
 import portfolio.pucrs.ranking.dto.RankingFilter;
+import portfolio.pucrs.ranking.dto.RankingStatsResponse;
 import portfolio.pucrs.ranking.service.RankingService;
+import portfolio.pucrs.ranking.service.RankingStatsService;
 import portfolio.pucrs.riot.entity.Tier;
 
 @RestController
@@ -17,9 +19,11 @@ import portfolio.pucrs.riot.entity.Tier;
 public class RankingController {
 
     private final RankingService rankingService;
+    private final RankingStatsService rankingStatsService;
 
-    public RankingController(RankingService rankingService) {
+    public RankingController(RankingService rankingService, RankingStatsService rankingStatsService) {
         this.rankingService = rankingService;
+        this.rankingStatsService = rankingStatsService;
     }
 
     @GetMapping
@@ -34,5 +38,10 @@ public class RankingController {
         RankingFilter filter = new RankingFilter(search, courseId, role, tier, championId);
         Pageable pageable = PageRequest.of(page, size);
         return rankingService.getRanking(filter, pageable);
+    }
+
+    @GetMapping("/stats")
+    public RankingStatsResponse getStats() {
+        return rankingStatsService.getStats();
     }
 }

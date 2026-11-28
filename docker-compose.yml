@@ -23,6 +23,9 @@ services:
       RIOT_API_KEY: ${RIOT_API_KEY:?Defina RIOT_API_KEY no arquivo .env}
       RIOT_PLATFORM: ${RIOT_PLATFORM:-br1}
       RIOT_CONTINENT: ${RIOT_CONTINENT:-americas}
+      RIOT_SYNC_SCHEDULER_ENABLED: ${RIOT_SYNC_SCHEDULER_ENABLED:-true}
+      RIOT_SYNC_SCHEDULER_CRON: ${RIOT_SYNC_SCHEDULER_CRON:-0 0 */6 * * *}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
     depends_on:
       db:
         condition: service_healthy
